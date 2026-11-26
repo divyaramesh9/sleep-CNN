@@ -1,21 +1,29 @@
-"""Lightweight loader for the canonical per-recording npz stores.
+"""Data loading for model-training code — the only module training needs.
 
-* Each npz holds ONE recording in chronological order (``orig_epoch_idx``
-  is increasing; ``block_id`` marks contiguous runs).
+Loads the canonical per-recording npz stores produced by
+``part1_data_preparation.ipynb``. Each npz holds ONE recording in
+chronological order; ``orig_epoch_idx`` is strictly increasing and
+``block_id`` marks contiguous runs (excluded epochs leave gaps).
+
 * The loader never mutates the stored arrays: every access returns fresh
-  numpy arrays from disk (np.load without mmap writes into new memory).
+  numpy arrays (``np.load`` materializes new memory).
 * CNN input convention: ``eeg[:, None, :]`` -> ``[batch, 1, 3000]``
   float32, microvolts.
 
-Window construction for contextual models is a *later* concern (training
-samplers operate separately from this canonical store). When it is built:
+Window construction for contextual models happens in training code, on
+top of this canonical store:
 
-* past_only LSTM -> target at window end;
-* bidirectional -> target at window centre;
-* neighbour identity follows ORIGINAL adjacency (consecutive
-  ``orig_epoch_idx`` within the same ``block_id``);
-* missing context needs an explicit validity mask (``context`` config);
-* evaluation labels / stability must never be input features.
+* past-only LSTM   -> target at window END;
+* bidirectional    -> target at window CENTRE;
+* neighbour identity follows ORIGINAL adjacency — consecutive
+  ``orig_epoch_idx`` inside the same ``block_id``;
+* missing context needs an explicit validity mask (config
+  ``context.boundary_policy = mask``);
+* evaluation labels / stability metadata must never be input features.
+
+Context radii (excluding the target): baseline 0, neighbors_only 1,
+short 3, long 5 — see ``context_offsets`` below and
+``configs/preprocess_config.yaml``.
 """
 
 from __future__ import annotations
@@ -27,23 +35,38 @@ from typing import Dict, Iterator, List
 
 import numpy as np
 
-from .constants import STAGE_NAMES, STABILITY_NAMES
+STAGE_NAMES = {0: "W", 1: "N1", 2: "N2", 3: "N3", 4: "REM"}
+STABILITY_NAMES = {0: "stable", 1: "transition_adjacent", 2: "indeterminate"}
+SPLIT_NAMES = ("train", "validation", "test")
+
+CONTEXT_RADII = {"baseline": 0, "neighbors_only": 1, "short": 3, "long": 5}
 
 ARRAY_KEYS = ("eeg", "labels", "orig_epoch_idx", "start_sample", "onset_s",
               "block_id", "stability", "n_nonfinite")
 
 
+def context_offsets(direction: str, setting: str) -> List[int]:
+    """Exact epoch offsets; 0 is the target. See notebook / config docs."""
+    if setting not in CONTEXT_RADII:
+        raise KeyError(f"unknown context setting {setting!r}")
+    if direction not in ("bidirectional", "past_only"):
+        raise KeyError(f"unknown direction {direction!r}")
+    r = CONTEXT_RADII[setting]
+    return list(range(-r, r + 1)) if direction == "bidirectional" \
+        else list(range(-r, 1))
+
+
 @dataclass
 class Recording:
     """Chronological epoch store for one recording."""
-    eeg: np.ndarray            # float32 [n_epochs, 3000] uV
-    labels: np.ndarray         # int8   [n_epochs]
-    orig_epoch_idx: np.ndarray # int64  [n_epochs]
-    start_sample: np.ndarray   # int64  [n_epochs]
-    onset_s: np.ndarray        # float64 [n_epochs]
-    block_id: np.ndarray       # int32  [n_epochs]
-    stability: np.ndarray      # int8   [n_epochs]
-    n_nonfinite: np.ndarray    # uint16 [n_epochs]
+    eeg: np.ndarray             # float32 [n_epochs, 3000] uV
+    labels: np.ndarray          # int8   [n_epochs]
+    orig_epoch_idx: np.ndarray  # int64  [n_epochs]
+    start_sample: np.ndarray    # int64  [n_epochs]
+    onset_s: np.ndarray         # float64 [n_epochs]
+    block_id: np.ndarray        # int32  [n_epochs]
+    stability: np.ndarray       # int8   [n_epochs]
+    n_nonfinite: np.ndarray     # uint16 [n_epochs]
     meta: dict
 
     @property
@@ -70,7 +93,6 @@ def load_recording(path: str | Path) -> Recording:
     with np.load(path, allow_pickle=False) as z:
         arrays = {k: z[k] for k in ARRAY_KEYS}
         meta = json.loads(str(z["meta_json"]))
-    # sanity: chronological and gap-consistent
     assert np.all(np.diff(arrays["orig_epoch_idx"]) > 0), \
         f"{path}: orig_epoch_idx not strictly increasing"
     return Recording(meta=meta, **arrays)
@@ -86,9 +108,15 @@ def iter_recordings(processed_dir: str | Path,
         yield load_recording(processed_dir / f"{rid}.npz")
 
 
+def load_manifest(path: str | Path) -> dict:
+    return json.loads(Path(path).read_text())
+
+
 def load_split(processed_dir: str | Path, manifest: dict,
                split: str) -> List[Recording]:
-    """All recordings of one split; missing files are skipped loudly."""
+    """All recordings of one split; missing files fail loudly."""
+    if split not in SPLIT_NAMES:
+        raise KeyError(f"split must be one of {SPLIT_NAMES}")
     out = []
     for rid in manifest["splits"][split]["recording_ids"]:
         p = Path(processed_dir) / f"{rid}.npz"
