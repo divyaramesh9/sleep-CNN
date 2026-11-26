@@ -1,0 +1,8 @@
+# raw + processed EEG stay out of git (large, licensed)
+data/
+*.part
+
+__pycache__/
+*.py[cod]
+.DS_Store
+.pytest_cache/
