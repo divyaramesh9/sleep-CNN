@@ -1,0 +1,8 @@
+numpy>=1.24
+pyedflib>=0.1.38
+pandas>=1.4
+xlrd>=2.0        # SC-subjects.xls
+PyYAML>=6.0
+matplotlib>=3.5  # report figures (optional)
+pytest>=7.0
+# torch is used only for the optional loader conversion; Part 1 trains nothing.

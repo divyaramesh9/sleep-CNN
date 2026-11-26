@@ -1,0 +1,90 @@
+# Preprocessing configuration — Part 1 data preparation.
+# This file is hashed into every produced artifact so that stale outputs are
+# detected when the configuration changes. Constants here must agree with
+# sleepcnn/constants.py (validated at load time).
+
+config_version: "1.0"
+
+dataset:
+  name: sleep-edfx
+  version: "1.0.0"
+  subset: sleep-cassette            # NOT sleep-telemetry, NOT the old 20-subject set
+  base_url: https://physionet.org/files/sleep-edfx/1.0.0/
+  expected_recordings: 153          # verified against SC-subjects.xls / listing
+  expected_subjects: 78
+
+signal:
+  channel: "EEG Fpz-Cz"             # required; never substitute Pz-Oz
+  sampling_rate_hz: 100             # unexpected rates are reported, not resampled
+  epoch_seconds: 30                 # non-overlapping; exactly 3000 samples
+  units: uV                         # consistent physical unit for all stored data
+  normalization: none               # calibrated amplitudes preserved as-is
+  filtering: none                   # no bandpass/notch/artifact rejection/clipping
+
+labels:
+  # Rechtschaffen & Kales annotations -> 5-stage ids (3 and 4 merged to N3)
+  map:
+    "Sleep stage W": 0
+    "Sleep stage 1": 1
+    "Sleep stage 2": 2
+    "Sleep stage 3": 3
+    "Sleep stage 4": 3
+    "Sleep stage R": 4
+  stage_names: {0: W, 1: N1, 2: N2, 3: N3, 4: REM}
+  # Annotations excluded from supervised targets (kept in the audit manifest)
+  exclude:
+    "Movement time": movement
+    "Sleep stage ?": unscored
+  # Policy for epochs that are not cleanly covered by a single valid stage:
+  # uncovered / partially covered / ambiguous-overlap epochs are EXCLUDED from
+  # supervised targets and recorded in the audit manifest. We never truncate
+  # signal or labels to whichever is shorter.
+  coverage_policy: exclude
+
+wake_trim:
+  enabled: true
+  margin_minutes: 30     # keep [first_sleep - 30min, last_sleep + 30min],
+                         # clipped to recording bounds; wake inside stays.
+                         # Boundaries use ORIGINAL epoch indices (pre-exclusion
+                         # timestamps). Recordings with no valid sleep epoch are
+                         # flagged and left untrimmed.
+
+# Context radius EXCLUDES the target epoch. Bounded windows only: a future
+# recurrent implementation must not carry hidden state across windows.
+context:
+  radii: {baseline: 0, neighbors_only: 1, short: 3, long: 5}
+  # Exact offsets (0 = target epoch). Immediate-neighbour identity uses
+  # ORIGINAL temporal adjacency (consecutive original epoch indices).
+  offsets:
+    bidirectional:          # target at window centre (CNN-BiLSTM / baseline)
+      baseline: [0]
+      neighbors_only: [-1, 0, 1]
+      short: [-3, -2, -1, 0, 1, 2, 3]
+      long: [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]
+    past_only:              # target at window end (CNN-LSTM)
+      baseline: [0]
+      neighbors_only: [-1, 0]
+      short: [-3, -2, -1, 0]
+      long: [-5, -4, -3, -2, -1, 0]
+  # Short vs long therefore compares lookback DISTANCE, not input count;
+  # bidirectional models receive additional future epochs relative to
+  # past-only models of the same setting.
+  boundary_policy: mask     # missing context -> explicit validity mask;
+                            # edge target epochs are still stored.
+  notes: >
+    Canonical outputs are window-size independent. No EEG is duplicated into
+    overlapping windows during preprocessing. Evaluation labels and
+    transition metadata must never be used as input features.
+
+split:
+  seed: 42
+  group: subject          # every night/recording of a person stays together
+  fractions: {train: 0.8, validation: 0.1, test: 0.1}
+  counts: {train: 62, validation: 8, test: 8}   # for the expected 78 subjects
+  # If the eligible subject inventory differs from 78, counts are computed as
+  # round(n*0.8), round(n*0.1), remainder -> test (documented rounding rule).
+  procedure: >
+    Sorted unique subject ids are shuffled once with
+    numpy.random.RandomState(42) and allocated contiguously
+    train/validation/test. One manifest is reused for every model, context
+    setting, dropout probability, and training seed.
