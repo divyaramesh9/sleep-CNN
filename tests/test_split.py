@@ -2,9 +2,6 @@
 
 import numpy as np
 
-from sleepcnn.split import (allocation_counts, assign_subjects,
-                            build_manifest, check_disjoint)
-
 
 class DummyCfg:
     split_seed = 42
@@ -20,32 +17,33 @@ def fake_inventory(subjects, nights=(1, 2)):
     return {"subjects": sorted(subjects), "recordings": recs}
 
 
-def test_counts_78():
-    assert allocation_counts(78, DummyCfg.split_fractions) == \
+def test_counts_78(nb):
+    assert nb["allocation_counts"](78, DummyCfg.split_fractions) == \
         {"train": 62, "validation": 8, "test": 8}
 
 
-def test_counts_other_inventory_rounding_rule():
-    c = allocation_counts(10, DummyCfg.split_fractions)
+def test_counts_other_inventory_rounding_rule(nb):
+    c = nb["allocation_counts"](10, DummyCfg.split_fractions)
     assert c == {"train": 8, "validation": 1, "test": 1}
     assert sum(c.values()) == 10
 
 
-def test_deterministic_and_disjoint():
+def test_deterministic_and_disjoint(nb):
     subs = list(range(78))
-    a = assign_subjects(subs, 42, allocation_counts(78, {}))
-    b = assign_subjects(subs, 42, allocation_counts(78, {}))
-    assert a == b  # reproducible
+    counts = nb["allocation_counts"](78, {})
+    a = nb["assign_subjects"](subs, 42, counts)
+    b = nb["assign_subjects"](subs, 42, counts)
+    assert a == b
     assert set(a["train"]).isdisjoint(a["validation"])
     assert set(a["train"]).isdisjoint(a["test"])
     assert set(a["validation"]).isdisjoint(a["test"])
     assert sorted(sum(a.values(), [])) == subs
 
 
-def test_both_nights_stay_together():
+def test_both_nights_stay_together(nb):
     inv = fake_inventory(range(78))
-    m = build_manifest(inv, DummyCfg)
-    check_disjoint(m)
+    m = nb["build_manifest"](inv, DummyCfg)
+    nb["check_disjoint"](m)
     rec2split = {}
     for name, part in m["splits"].items():
         for rid in part["recording_ids"]:
@@ -54,12 +52,30 @@ def test_both_nights_stay_together():
         assert rec2split[f"SC4{s:02d}1"] == rec2split[f"SC4{s:02d}2"]
 
 
-def test_no_epoch_level_splitting():
+def test_no_epoch_level_splitting(nb):
     inv = fake_inventory(range(78))
-    m = build_manifest(inv, DummyCfg)
+    m = nb["build_manifest"](inv, DummyCfg)
     for name, part in m["splits"].items():
         for rid in part["recording_ids"]:
-            assert rid in inv["recordings"]  # whole recordings only
-    # every intended recording is assigned somewhere
+            assert rid in inv["recordings"]
     total = sum(len(p["recording_ids"]) for p in m["splits"].values())
     assert total == 78 * 2
+
+
+def test_real_manifest_matches_deterministic_procedure(nb, cfg):
+    """The shipped manifest must equal seed-42 assignment (not regenerated)."""
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / \
+        "data" / "splits" / "split_manifest.json"
+    if not path.exists():
+        pytest.skip("no split manifest on disk")
+    stored = json.loads(path.read_text())
+    recomputed = nb["assign_subjects"](
+        stored["splits"]["train"]["subject_ids"]
+        + stored["splits"]["validation"]["subject_ids"]
+        + stored["splits"]["test"]["subject_ids"],
+        42, stored["counts"])
+    assert {k: recomputed[k] for k in recomputed} == \
+        {k: stored["splits"][k]["subject_ids"] for k in recomputed}

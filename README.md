@@ -4,53 +4,56 @@ Temporal-context study for EEG sleep staging on **Sleep-EDF Expanded
 (sleep-edfx 1.0.0), Sleep Cassette subset** — 153 PSG recordings from 78
 subjects, EEG `Fpz-Cz` @ 100 Hz, expert R&K hypnograms.
 
-Part 1 produces a canonical per-recording epoch store plus the fixed
-subject-grouped 80/10/10 split that every later model/context/dropout
-experiment reuses. **No models are implemented here.**
+The pipeline lives in ONE notebook: **`part1_data_preparation.ipynb`**.
+It contains every step — inventory, download, epoch extraction,
+cleaning, split creation, validation, reporting — as clearly ordered
+sections with helper functions defined in-notebook. No models are built.
 
 ## Layout
 
 ```
-configs/preprocess_config.yaml   channel, labels, trimming, context offsets, split
-sleepcnn/                        pipeline package
-  constants.py     canonical label map + context offset definitions
-  inventory.py     listing -> pairing (SC4ssN) -> checksums -> inventory.json
-  download.py      resumable download + official SHA-256 verification
-  edfio.py         pyedflib wrappers (channel, hypnogram, file-start offset)
-  annotations.py   annotation -> epoch labels + coverage/exclusion policy
-  cleaning.py      wake trim, contiguous-block ids, stability metadata
-  prepare.py       per-recording -> data/processed/<rec>.npz + audit JSON
-  split.py         fixed 62/8/8 subject-grouped manifest (seed 42)
-  loader.py        chronological Recording loader ([B,1,3000] helper)
-  report.py        report.json + report.md + example figures
-  cli.py           `python -m sleepcnn <command>`
-tests/                           synthetic + real-data checks (pytest)
-docs/deepsleepnet_reference.md   verified paper/reference-code settings
-data/                            NOT in git: raw EDF, npz, manifests, reports
+part1_data_preparation.ipynb   the entire Part 1 pipeline (run top-to-bottom)
+data_loading.py                small reusable loader for model-training code
+configs/preprocess_config.yaml channel, labels, trimming, context offsets, split
+tests/                         correctness tests (exercise the notebook helpers)
+docs/deepsleepnet_reference.md verified paper/reference-code settings
+data/                          NOT in git: raw EDF, npz, manifests, reports
 ```
 
 ## Environment
 
 Python ≥3.9, `pip install -r requirements.txt` (verified with Python 3.9,
-pyedflib 0.1.42, numpy 2.0).
+pyedflib 0.1.42, numpy 2.0). Jupyter only needed to run the notebook.
 
-## Reproduce everything
+## How to run
+
+Open `part1_data_preparation.ipynb` and run cells in order. Sections:
+
+| § | Section | Cost | Notes |
+|---|---------|------|-------|
+| 0 | Setup, paths, canonical constants + config load | cheap | `RECORDING_SUBSET` limits §2–3 to a subset |
+| 1 | Inventory: discover/pair/checksum/cross-check | cheap (network) | writes `data/inventory/inventory.json` |
+| 2 | Download: resumable + SHA-256 verified | **expensive** first run | skips already-verified files |
+| 3 | Prepare: EDF+hypnogram → npz + audit | **expensive** first run | skips existing outputs with matching config fingerprint (`FORCE`) |
+| 4 | Split: fixed 62/8/8 subject-grouped | cheap | reuses existing manifest; refuses to overwrite a mismatched one |
+| 5 | Validation: npz/split/audit checks | cheap | raises on any problem |
+| 6 | Report: report.json + report.md + figures | cheap | |
+| 7 | Loading demo via `data_loading.py` | cheap | |
+
+Alternatively execute headlessly:
 
 ```bash
-pip install -r requirements.txt
-python -m sleepcnn inventory            # discovers/pairs 153 recs -> data/inventory/
-python -m sleepcnn download             # resumable; verifies SHA-256SUMS
-python -m sleepcnn prepare              # -> data/processed/*.npz + audit JSONs
-python -m sleepcnn split                # -> data/splits/split_manifest.json
-python -m sleepcnn report               # -> data/reports/report.{json,md} + PNGs
-python -m pytest                        # synthetic + real-data checks
-python -m sleepcnn smoke                # 3-recording end-to-end check
-python -m sleepcnn describe SC4001      # inspect one recording
+jupyter nbconvert --to notebook --execute --inplace part1_data_preparation.ipynb
 ```
 
-`download`/`prepare` accept `--recordings SC4001 SC4002 ...`; `prepare` is
-idempotent (skips outputs whose config fingerprint matches; `--force`
-rebuilds; a changed config is *detected*, not silently reused).
+Everything is resumable and idempotent — re-running verifies and skips
+existing outputs rather than redoing work (downloads resume via `.part`
+files and Range requests; npz outputs carry a config fingerprint; the
+split manifest is validated against the deterministic procedure, never
+regenerated).
+
+Tests: `python -m pytest` — synthetic EDF end-to-end checks plus
+integrity checks over any produced artifacts (skipped if absent).
 
 ## Canonical output (per recording `data/processed/SC4ssN.npz`)
 
@@ -75,9 +78,9 @@ conflicting) are preserved with reasons + original indices in
 Exclusions leave **gaps in `orig_epoch_idx`** — epoch 100 and 102 are NOT
 adjacent if 101 was dropped. Never concatenate across subjects, nights,
 recordings, or `block_id`s. Canonical data is stored once per recording
-(chronological, unshuffled, unbalanced); window construction, masking, and
-any sampling belong to later training code. Context offsets (radius
-excludes target) are fixed in `constants.py` / config:
+(chronological, unshuffled, unbalanced); window construction, masking,
+and any sampling belong to later training code. Context offsets (radius
+excludes target) are fixed in the notebook/config:
 
 - baseline [0]; neighbors_only [-1,0,1]; short [-3..3]; long [-5..5]
 - past-only (LSTM): target at window END, e.g. short [-3,-2,-1,0]
@@ -87,8 +90,7 @@ excludes target) are fixed in `constants.py` / config:
 ## Loading (for the teammate building models)
 
 ```python
-from sleepcnn.loader import load_recording, load_split
-from sleepcnn.split import load_manifest
+from data_loading import load_recording, load_manifest, load_split
 
 rec = load_recording("data/processed/SC4001.npz")
 X = rec.cnn_input()                    # [n_epochs, 1, 3000] float32 uV
@@ -96,7 +98,7 @@ manifest = load_manifest("data/splits/split_manifest.json")
 train_recs = load_split("data/processed", manifest, "train")
 ```
 
-## Verified results (this run)
+## Verified results (this dataset run)
 
 153/153 recordings processed, 0 failures; 416,424 epochs on the original
 grid → **195,469 retained** after ±30 min wake trimming and label

@@ -4,5 +4,7 @@ pandas>=1.4
 xlrd>=2.0        # SC-subjects.xls
 PyYAML>=6.0
 matplotlib>=3.5  # report figures (optional)
+nbformat>=5.0    # tests execute notebook helper cells
+jupyter          # run the notebook (or use nbconvert headlessly)
 pytest>=7.0
 # torch is used only for the optional loader conversion; Part 1 trains nothing.

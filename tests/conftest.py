@@ -1,10 +1,38 @@
-"""Shared fixtures: synthetic EDF PSG/hypnogram writers (pyedflib)."""
+"""Shared fixtures.
 
+* ``nb`` — the notebook's `# --- nb:defs ---` cells executed into one
+  namespace, so tests exercise exactly the helpers the notebook ships
+  (no code duplication).
+* Synthetic EDF PSG/hypnogram writers (pyedflib) for end-to-end tests.
+"""
+
+import json
 from datetime import datetime
+from pathlib import Path
 
+import nbformat
 import numpy as np
 import pyedflib
 import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+NOTEBOOK = ROOT / "part1_data_preparation.ipynb"
+
+
+@pytest.fixture(scope="session")
+def nb():
+    """Namespace of every defs-cell in the preparation notebook."""
+    ns = {}
+    for c in nbformat.read(NOTEBOOK, as_version=4).cells:
+        if (c.cell_type == "code"
+                and c.source.startswith("# --- nb:defs ---")):
+            exec(compile(c.source, "nb-defs", "exec"), ns)
+    return ns
+
+
+@pytest.fixture
+def cfg(nb):
+    return nb["load_config"](ROOT / "configs" / "preprocess_config.yaml")
 
 
 def write_psg(path, signal_uv, fs=100, record_duration_s=1.0,
@@ -53,9 +81,3 @@ def write_hypnogram(path, annotations, record_duration_s=1.0,
     for onset, dur, desc in annotations:
         w.writeAnnotation(onset, dur, desc)
     w.close()
-
-
-@pytest.fixture
-def cfg():
-    from sleepcnn.config import load_config
-    return load_config()
