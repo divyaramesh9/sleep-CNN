@@ -7,7 +7,7 @@ import torch
 from torch import nn
 
 from .early_stopping import EarlyStopping
-from .evaluate import predict, scores
+from .metrics import predict, scores
 
 
 def train_one_pass(model, loader, device, optimizer, criterion, l2_weights, first_conv_l2):

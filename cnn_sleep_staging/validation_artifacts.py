@@ -7,7 +7,9 @@ from uuid import uuid4
 
 import torch
 
-from data_loading import STAGE_NAMES
+from .paths import run_folder
+
+from .data_loading import STAGE_NAMES
 
 
 def save_validation_run(data_dir, model, settings, manifest_path, val_records,
@@ -18,7 +20,7 @@ def save_validation_run(data_dir, model, settings, manifest_path, val_records,
         raise ValueError("Validation predictions do not match the number of recorded epochs.")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_id = f"seed_{settings['seed']}_{timestamp}_{uuid4().hex[:8]}"
-    path = data_dir / "model_runs" / settings["architecture"] / run_id
+    path = run_folder(data_dir / "model_runs", settings["architecture"]) / run_id
     path.mkdir(parents=True, exist_ok=False)
 
     torch.save({

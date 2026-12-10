@@ -3,7 +3,7 @@
 import numpy as np
 import torch
 
-from data_loading import STABILITY_NAMES, STAGE_NAMES
+from .data_loading import STABILITY_NAMES, STAGE_NAMES
 
 
 @torch.inference_mode()
