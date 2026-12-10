@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from torch.utils.data import ConcatDataset, DataLoader, Subset, TensorDataset
 
-from data_loading import STAGE_NAMES, iter_recordings, load_manifest
+from .data_loading import STAGE_NAMES, iter_recordings, load_manifest
 
 
 def load_split_manifest(data_dir):

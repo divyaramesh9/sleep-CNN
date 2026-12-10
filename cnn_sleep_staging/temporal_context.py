@@ -6,9 +6,10 @@ import torch
 from torch import nn
 from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 
-from data_loading import STAGE_NAMES
+from .data_loading import STAGE_NAMES
+from .paths import resume_settings_match
 from .early_stopping import EarlyStopping
-from .evaluate import scores
+from .metrics import scores
 from .models.encoder import DeepSleepNetEncoder
 
 
@@ -124,7 +125,7 @@ def fit_context(model, train, val, device, settings, total, root, resume=None, *
     saved_selection = None
     if resume:
         saved = torch.load(resume, map_location="cpu", weights_only=True)
-        if saved["settings"] != settings:
+        if not resume_settings_match(saved["settings"], settings, root.parent):
             raise ValueError("Restore the original run settings, including the CNN path.")
         model.load_state_dict(saved["state_dict"])
         optimizer.load_state_dict(saved["optimizer"])

@@ -3,6 +3,8 @@
 from pathlib import Path
 from statistics import mean
 
+from .paths import resolve_saved_path
+
 
 class EarlyStopping:
     block_size = 5
@@ -27,7 +29,12 @@ class EarlyStopping:
             if saved_selection and saved_selection["epoch"] == self.best_epoch:
                 # This can point to an earlier run when resuming across several folders.
                 if not self.best_path.is_file():
-                    self.best_path = Path(saved_selection["path"])
+                    saved_path = Path(saved_selection["path"])
+                    if "model_runs" in Path(resume).parts:
+                        checkpoint = Path(resume)
+                        runs = Path(*checkpoint.parts[:checkpoint.parts.index("model_runs") + 1])
+                        saved_path = resolve_saved_path(saved_path, runs)
+                    self.best_path = saved_path
 
     def observe(self, history, path, *, verbose=True):
         if not self.enabled or self.should_stop or len(history) % self.block_size:
