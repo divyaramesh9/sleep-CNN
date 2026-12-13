@@ -16,7 +16,7 @@ import pyedflib
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-NOTEBOOK = ROOT / "part1_data_preparation.ipynb"
+NOTEBOOK = ROOT / "data_preparation.ipynb"
 
 
 @pytest.fixture(scope="session")

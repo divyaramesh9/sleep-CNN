@@ -1,7 +1,7 @@
 """Data loading for model-training code — the only module training needs.
 
 Loads the canonical per-recording npz stores produced by
-``part1_data_preparation.ipynb``. Each npz holds ONE recording in
+``data_preparation.ipynb``. Each npz holds ONE recording in
 chronological order; ``orig_epoch_idx`` is strictly increasing and
 ``block_id`` marks contiguous runs (excluded epochs leave gaps).
 

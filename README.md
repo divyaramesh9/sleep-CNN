@@ -14,7 +14,7 @@ is needed.
 
 | Path | What it is |
 |---|---|
-| `part1_data_preparation.ipynb` | The entire Part 1 pipeline (download → npz → split → report). You should NOT need to run it — outputs already exist in `data/`. |
+| `data_preparation.ipynb` | The entire Part 1 pipeline (download → npz → split → report). You should NOT need to run it — outputs already exist in `data/`. |
 | `data_loading.py` | **The only module model code needs.** Loads npz recordings, splits, and context offsets. Numpy-only; `torch` is optional. |
 | `configs/preprocess_config.yaml` | Preprocessing settings the artifacts were produced under (channel, label map, wake-trim, context offsets, split seed). Reference only — don't edit. |
 | `docs/deepsleepnet_reference.md` | Verified DeepSleepNet paper/reference-code settings and how our data differs — read this before implementing the model. |
@@ -114,8 +114,8 @@ y = rec.labels                         # int8, W=0 N1=1 N2=2 N3=3 REM=4
 ## If you ever need to re-run Part 1
 
 Python ≥3.9, `pip install -r requirements.txt`, then run
-`part1_data_preparation.ipynb` top-to-bottom (or
-`jupyter nbconvert --to notebook --execute --inplace part1_data_preparation.ipynb`).
+`data_preparation.ipynb` top-to-bottom (or
+`jupyter nbconvert --to notebook --execute --inplace data_preparation.ipynb`).
 Everything is resumable and idempotent: verified files and
 fingerprint-matching npz outputs are skipped, downloads resume via
 `.part` + Range requests, and the split manifest is validated — never

@@ -1,6 +1,6 @@
 # Agent notes
 
-- **Pipeline**: lives in `part1_data_preparation.ipynb` — edit pipeline
+- **Pipeline**: lives in `data_preparation.ipynb` — edit pipeline
   code in the notebook's `# --- nb:defs ---` cells; `# --- nb:run ---`
   cells do the work. Run top-to-bottom or
   `jupyter nbconvert --to notebook --execute --inplace ...`.
