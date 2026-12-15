@@ -1,4 +1,9 @@
-# sleep-CNN
+# Comparing CNN-Based Architectures for Sleep Staging
+
+A project exploring how much temporal context helps automated
+sleep staging: a DeepSleepNet-style CNN classifies individual 30 s EEG
+epochs, then LSTM, BiLSTM, and Transformer models add neighboring-epoch
+context at several window lengths.
 
 EEG sleep staging on **Sleep-EDF Expanded (sleep-edfx 1.0.0), Sleep
 Cassette subset** — 153 PSG recordings from 78 subjects, EEG `Fpz-Cz`
