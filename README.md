@@ -4,20 +4,53 @@ EEG sleep staging on **Sleep-EDF Expanded (sleep-edfx 1.0.0), Sleep
 Cassette subset** — 153 PSG recordings from 78 subjects, EEG `Fpz-Cz`
 @ 100 Hz, expert R&K hypnograms mapped to 5 stages (W/N1/N2/N3/REM).
 
-**Status: Part 1 (data preparation) is done and verified.** The data is
-fully downloaded, cleaned, split, and stored as per-recording npz files.
-Part 2 — building and training the models — starts from
-`data_loading.py` and the npz files described below. No re-preprocessing
-is needed.
+The project has two parts:
 
-## Files
+1. **Data preparation** (`data_preparation.ipynb`): downloads the raw
+   EDF files, verifies SHA-256, cleans and trims each recording, and
+   stores the canonical dataset as one npz per recording plus a fixed
+   subject-grouped split.
+2. **Modeling** (`cnn_sleep_staging/`): trains and evaluates a
+   DeepSleepNet-style CNN epoch encoder alone and with temporal context
+   from LSTM, BiLSTM, and Transformer models, at several context-window
+   lengths.
+
+## Results
+
+Macro-F1 on the held-out test subjects (full table:
+`figures/model_results_summary.csv`):
+
+| Model | Context | Test macro-F1 | Test acc |
+|---|---|---|---|
+| CNN–BiLSTM | long (r=12) | **0.762** | 0.816 |
+| CNN–LSTM | long (r=12) | 0.761 | 0.820 |
+| CNN–BiLSTM | short (r=5) | 0.757 | 0.815 |
+| CNN–Transformer (bidir) | long (r=12) | 0.753 | 0.811 |
+| CNN–LSTM | short (r=5) | 0.751 | 0.813 |
+| CNN–Transformer (past-only) | short (r=5) | 0.741 | 0.810 |
+| CNN–Transformer (past-only) | long (r=12) | 0.735 | 0.808 |
+| CNN–Transformer (bidir) | short (r=5) | 0.734 | 0.809 |
+| CNN–BiLSTM | neighbors only (r=1) | 0.723 | 0.796 |
+| CNN–LSTM | neighbors only (r=1) | 0.716 | 0.797 |
+| CNN–Transformer (bidir) | neighbors only (r=1) | 0.709 | 0.792 |
+| CNN–Transformer (past-only) | neighbors only (r=1) | 0.709 | 0.792 |
+| CNN baseline | none | 0.671 | 0.725 |
+
+Takeaways: temporal context helps a lot (best ≈ +0.09 macro-F1 over the
+CNN), bidirectional models beat past-only ones at the same window, and
+longer context mostly helps. All models still struggle on
+transition-adjacent epochs (~0.55–0.59 F1 vs ~0.78 on stable epochs).
+
+## Repository layout
 
 | Path | What it is |
 |---|---|
 | `data_preparation.ipynb` | The entire Part 1 pipeline (download → npz → split → report). You should NOT need to run it — outputs already exist in `data/`. |
-| `data_loading.py` | **The only module model code needs.** Loads npz recordings, splits, and context offsets. Numpy-only; `torch` is optional. |
+| `cnn_sleep_staging/` | Part 2: model code and notebooks (`cnn_training.py`, `datasets.py`, `models/`, `01`–`09` notebooks). See `cnn_sleep_staging/README.md` for run order. |
+| `cnn_sleep_staging/data_loading.py` | **The only module model code needs** to read the npz files. Numpy-only; `torch` is optional. |
 | `configs/preprocess_config.yaml` | Preprocessing settings the artifacts were produced under (channel, label map, wake-trim, context offsets, split seed). Reference only — don't edit. |
-| `docs/deepsleepnet_reference.md` | Verified DeepSleepNet paper/reference-code settings and how our data differs — read this before implementing the model. |
+| `docs/deepsleepnet_reference.md` | Verified DeepSleepNet paper/reference-code settings and how our data differs. |
+| `figures/` | Result figures + `model_results_summary.csv`. |
 | `tests/` | Part 1 correctness tests (`python -m pytest`). |
 | `data/` | **All pipeline outputs. NOT in git** (~7 GB raw + ~2 GB npz). See below. |
 
@@ -28,6 +61,7 @@ data/raw/sleep-cassette/        original EDF files (never modified)
 data/inventory/inventory.json   discovered + SHA-256-verified file list
 data/processed/<REC>.npz        153 canonical recordings — THIS is the dataset
 data/splits/split_manifest.json fixed train/validation/test split
+data/model_runs/                checkpoints, predictions, and reports per run
 data/reports/report.md/.json    dataset-level report + figures
 data/reports/recordings/<REC>.json  per-recording audit (excluded epochs + reasons)
 ```
@@ -35,6 +69,7 @@ data/reports/recordings/<REC>.json  per-recording audit (excluded epochs + reaso
 ## Loading the data (start here)
 
 ```python
+import sys; sys.path.insert(0, "cnn_sleep_staging")
 from data_loading import (load_recording, load_manifest, load_split,
                           iter_recordings, context_offsets, describe)
 
@@ -89,6 +124,9 @@ y = rec.labels                         # int8, W=0 N1=1 N2=2 N3=3 REM=4
    - `boundary_policy = mask`: missing context near block edges gets an
      explicit validity mask; edge target epochs are kept.
 
+   (The context models in `cnn_sleep_staging/` extend this to r=5 and
+   r=12; see `datasets.py`.)
+
 5. **`stability`, `n_nonfinite`, and labels are metadata — never input
    features.** `stability` is for evaluation analyses (e.g. scoring
    transition-adjacent epochs separately).
@@ -111,14 +149,20 @@ y = rec.labels                         # int8, W=0 N1=1 N2=2 N3=3 REM=4
 - Per-recording details: `data/reports/recordings/<REC>.json`;
   dataset summary: `data/reports/report.md`.
 
-## If you ever need to re-run Part 1
+## Setup
 
-Python ≥3.9, `pip install -r requirements.txt`, then run
-`data_preparation.ipynb` top-to-bottom (or
+Python ≥3.9, `pip install -r requirements.txt`. A GPU is recommended
+for training. Tests: `python -m pytest`.
+
+To re-run Part 1, execute `data_preparation.ipynb` top-to-bottom (or
 `jupyter nbconvert --to notebook --execute --inplace data_preparation.ipynb`).
 Everything is resumable and idempotent: verified files and
 fingerprint-matching npz outputs are skipped, downloads resume via
 `.part` + Range requests, and the split manifest is validated — never
-regenerated.
+regenerated. Data comes from
+[PhysioNet sleep-edfx](https://physionet.org/content/sleep-edfx/1.0.0/).
 
-Tests: `python -m pytest`.
+## License
+
+MIT (see `LICENSE`). Sleep-EDF data is distributed by PhysioNet under
+its own terms and is not included in this repository.

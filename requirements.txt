@@ -7,5 +7,6 @@ matplotlib>=3.5  # report figures (optional)
 nbformat>=5.0    # tests execute notebook helper cells
 jupyter          # run the notebook (or use nbconvert headlessly)
 pytest>=7.0
-# torch is used only for the optional loader conversion; Part 1 trains nothing.
-adjustText>=1.0  # label repulsion in 09_visualizations (optional)
+torch>=2.0         # Part 2 model training in cnn_sleep_staging/
+scikit-learn>=1.0  # evaluation metrics in the Part 2 notebooks
+adjustText>=1.0    # label repulsion in 09_visualizations (optional)
