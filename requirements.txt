@@ -8,3 +8,4 @@ nbformat>=5.0    # tests execute notebook helper cells
 jupyter          # run the notebook (or use nbconvert headlessly)
 pytest>=7.0
 # torch is used only for the optional loader conversion; Part 1 trains nothing.
+adjustText>=1.0  # label repulsion in 09_visualizations (optional)
